@@ -2,9 +2,9 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT) [![Python: 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/) [![FastAPI](https://img.shields.io/badge/FastAPI-005571?style=flat&logo=fastapi)](https://fastapi.tiangolo.com/) [![React](https://img.shields.io/badge/React-20232A?style=flat&logo=react&logoColor=61DAFB)](https://reactjs.org/) [![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat&logo=vite&logoColor=white)](https://vitejs.dev/) [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=flat&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/) [![Docker](https://img.shields.io/badge/docker-%230db7ed.svg?style=flat&logo=docker&logoColor=white)](https://www.docker.com/) [![SQLite](https://img.shields.io/badge/sqlite-%2307405e.svg?style=flat&logo=sqlite&logoColor=white)](https://www.sqlite.org/) [![Scikit-Learn](https://img.shields.io/badge/scikit--learn-%23F7931E.svg?style=flat&logo=scikit-learn&logoColor=white)](https://scikit-learn.org/) [![Pandas](https://img.shields.io/badge/pandas-%23150458.svg?style=flat&logo=pandas&logoColor=white)](https://pandas.pydata.org/) [![XGBoost](https://img.shields.io/badge/XGBoost-EB5424?style=flat)](https://xgboost.ai/) [![Ruff](https://img.shields.io/badge/Ruff-FCC21B?style=flat&logo=ruff&logoColor=black)](https://beta.ruff.rs/docs/) [![Mypy](https://img.shields.io/badge/Mypy-blue?style=flat)](http://mypy-lang.org/) [![Pytest](https://img.shields.io/badge/Pytest-0A9EDC?style=flat&logo=pytest&logoColor=white)](https://docs.pytest.org/)
 
-Predicting who's likely to win a cricket match mid-game usually comes down to a commentator's gut feeling. CIPS replaces that guesswork with **a live win probability**: enter the teams, ground, score, wickets, and overs, and it returns each side's chance of winning in real time. Every prediction is **timestamped and saved** for later checking. Built and tested like **real production software**, not a demo.
+During a run chase, "who is actually winning?" is usually a commentator's gut call. CIPS answers it with a number: enter the teams, ground, score, wickets and overs, and it returns each side's chance of winning, ball by ball. On matches it had never seen, it names the eventual winner about **79%** of the time — rising to **83%** in the closing five overs, when the game is tightest and the audience most engaged. That makes it usable for a live scoreboard graphic, a second-screen app, or any fan following a chase. Every prediction is timestamped and stored, so each call can be checked against what actually happened.
 
-Under the hood, a FastAPI backend serves an **XGBoost** classifier inside a **scikit-learn Pipeline**, so **OneHotEncoding** and the feature set (runs left, balls left, wickets left, run rates) apply identically at training and inference. Trained on IPL ball-by-ball history (2008–2019) with franchise standardization and Duckworth-Lewis filtering. Every request is persisted via **SQLModel** into SQLite with a timestamped audit trail. A **React/Vite/Tailwind** frontend calls the API, backed by **Ruff**, **Mypy**, **Pytest**, and a **Docker**-based GitHub Actions pipeline — reproducible, tested, containerized: the discipline a company needs before trusting a model in production.
+A **FastAPI** backend serves a **Logistic Regression** classifier inside a **scikit-learn Pipeline**, so encoding and features apply identically at training and inference. Trained on **100,508 deliveries from 426 IPL matches** (2008–2019), it was chosen over Random Forest, Gradient Boosting and XGBoost on a **match-grouped split**, where no match appears in both training and test. It lifts accuracy **+54.7% over always backing the chasing team** and **+29.3% over the standard run-rate heuristic**, answering in **9 ms** from a 3 KB model. Predictions persist via **SQLModel** into SQLite; a **React/Vite/Tailwind** frontend calls the API; **Ruff**, **Mypy**, **Pytest** and **Docker**-based CI keep it reproducible. Full results and limitations: **[Model Card](#model-card)**.
 
 [![Project demo video](https://github.com/user-attachments/assets/f5a8305e-a504-4148-865d-e6ff3bf21784)](https://github.com/user-attachments/assets/f5a8305e-a504-4148-865d-e6ff3bf21784)
 
@@ -36,12 +36,11 @@ CIPS/
 │   │   ├── ml_model/             # Machine Learning Artifacts
 │   │   │   └── pipe.pkl          # Serialized ML Pipeline
 │   │   ├── services/             # Background & ML Services
-│   │   │   ├── __init__.py
 │   │   │   ├── data_collection.py # Dataset fetching & loading
+│   │   │   ├── evaluate.py        # Evaluation harness (metrics, charts, report)
 │   │   │   ├── model_evaluation.py # Model training & metric reporting
 │   │   │   └── preprocessing.py   # Complex data transformation pipelines
 │   │   └── utils/                # Utility Functions
-│   │       ├── __init__.py
 │   │       └── eda.py            # Exploratory Data Analysis & Visualization
 │   ├── data/                     # Data Storage
 │   │   ├── cips.db               # SQLite Database for Prediction History
@@ -51,11 +50,17 @@ CIPS/
 │   │   └── app.log               
 │   ├── notebook/                 # Research & Development
 │   │   └── experiment.ipynb      
+│   ├── reports/                  # Generated Evaluation Output
+│   │   ├── metrics.json          # All metrics, machine-readable
+│   │   ├── evaluation.md         # Full evaluation report
+│   │   ├── random_split/         # Same report under the row-level split
+│   │   └── *.png                 # ROC, calibration & confusion matrix
 │   ├── tests/                    # Backend Testing Suite
-│   │   ├── __init__.py
+│   │   ├── conftest.py           # Headless matplotlib backend for tests
 │   │   ├── test_api.py           # API Integration Tests
 │   │   ├── test_db.py            # Database Logic Tests
 │   │   ├── test_endpoints_fail.py # ML Failure Scenario Tests
+│   │   ├── test_evaluate.py      # Evaluation Harness Tests
 │   │   ├── test_services.py      # Preprocessing & Service Logic Tests
 │   │   └── test_utils.py         # EDA Utility Tests
 │   ├── Dockerfile                # Dockerfile
@@ -96,11 +101,16 @@ CIPS/
 ## Model Architecture
 ```mermaid
 graph TD
-    A[Raw Data] --> B[Preprocessing]
-    B --> C[Feature Engineering]
-    C --> D[Model Training]
-    D --> E[Evaluation]
-    E --> F[Deployment]
+    A["deliveries.csv + matches.csv"] --> B["preprocessing.py<br/>2nd innings, DL filter, team names"]
+    B --> C["Features<br/>runs_left, balls_left, wickets, crr, rrr"]
+    C --> D["Split by match_id<br/>no match in both sides"]
+    D --> E["model_evaluation.py<br/>train Logistic Regression"]
+    D --> F["evaluate.py<br/>compare 5 models + 2 baselines"]
+    F --> G["reports/<br/>metrics.json, evaluation.md, charts"]
+    E --> H["pipe.pkl<br/>OneHotEncoder + LogisticRegression"]
+    H --> I["FastAPI /predict<br/>predict_proba"]
+    I --> J["React frontend"]
+    I --> K["SQLite audit trail"]
 ```
 
 ---
@@ -119,27 +129,96 @@ Dataset available at: [Kaggle IPL Dataset](https://www.kaggle.com/datasets/patri
 
 ---
 
-## Machine Learning Deep Dive
+## Feature Engineering
 
-CIPS utilizes a sophisticated ML pipeline to estimate win probabilities.
+The preprocessing engine turns raw ball-by-ball rows into the nine features the model sees:
 
-### 1. The Dataset
-The model is trained on historical IPL data (2008-2019) containing over 150,000 deliveries.
-
-### 2. Feature Engineering
-Our preprocessing engine transforms raw data into predictive features:
-- **Batting/Bowling Teams**: Categorical encoding of participants.
+- **Batting / Bowling Teams**: Categorical encoding of participants.
 - **City**: Venue factor for home/away advantage.
-- **Runs Left**: Continuous metric calculated by subtracting current score from target.
+- **Runs Left**: Target minus current score.
 - **Balls Left**: Remaining balls in the 2nd innings.
-- **Wickets Left**: Crucial factor for chasing team's stability.
+- **Wickets Left**: Crucial factor for the chasing team's stability.
 - **Current Run Rate (CRR)**: Performance indicator.
 - **Required Run Rate (RRR)**: Pressure indicator.
+- **Target**: The first-innings total being chased.
 
-### 3. Model Architecture
-We use an **XGBoost Classifier** wrapped in a `scikit-learn` Pipeline. This ensures that preprocessing (like OneHotEncoding) is consistent during both training and inference.
-- **Success Rate**: High R2 and Accuracy on historical test data.
-- **Resilience**: Handles edge cases like missing cities or Duckworth-Lewis matches.
+Model details, training data and measured results are in the [Model Card](#model-card).
+
+---
+
+### Training Data
+
+IPL ball-by-ball history, 2008–2019 ([Kaggle](https://www.kaggle.com/datasets/patrickb1912/ipl-complete-dataset-20082020)).
+
+| | |
+|---|---|
+| Deliveries after preprocessing | 100,508 |
+| Matches | 426 |
+| Teams | 8 |
+| Train / test | 80,418 rows (340 matches) / 20,090 rows (86 matches) |
+| Class balance | Chasing team won 53.5% of rows |
+
+Filters applied: second innings only, Duckworth-Lewis matches dropped, `balls_left == 0` dropped. Franchise renames normalised (Deccan Chargers → Sunrisers Hyderabad, Delhi Daredevils → Delhi Capitals).
+
+### Evaluation
+
+Split by `match_id` — no match contributes rows to both train and test.
+
+```bash
+cd backend
+python -m app.services.evaluate            # match-grouped split (default)
+python -m app.services.evaluate --cv 5     # add 5-fold cross-validation
+python -m app.services.evaluate --split random
+```
+
+Writes `backend/reports/` → `metrics.json`, `evaluation.md`.
+
+#### Results
+
+Held-out test set: 20,090 deliveries across 86 unseen matches. Lower is better for log loss; higher for the other five.
+
+| Model | Accuracy | Precision | Recall | F1 | ROC-AUC | Log loss |
+|---|---|---|---|---|---|---|
+| Baseline — majority class | 0.5123 | 0.5123 | 1.0000 | 0.6775 | 0.5000 | 0.6928 |
+| Baseline — run-rate rule | 0.6129 | 0.5977 | 0.7481 | 0.6645 | — | — |
+| **Logistic Regression** | **0.7924** | 0.8150 | 0.7693 | **0.7915** | **0.8883** | **0.4202** |
+| Decision Tree | 0.7771 | 0.7849 | 0.7782 | 0.7815 | 0.8278 | 1.2953 |
+| Random Forest | 0.7696 | 0.8220 | 0.7024 | 0.7575 | 0.8641 | 0.5246 |
+| Gradient Boosting | 0.7562 | 0.8202 | 0.6714 | 0.7384 | 0.8607 | 0.5313 |
+| XGBoost | 0.7497 | 0.8351 | 0.6373 | 0.7229 | 0.8553 | 0.6626 |
+
+#### Accuracy by stage of the chase
+
+| Phase | Deliveries | Accuracy | Log loss |
+|---|---|---|---|
+| 16–20 overs left | 5,226 | 0.7599 | 0.4878 |
+| 11–15 overs left | 5,314 | 0.7926 | 0.4178 |
+| 6–10 overs left | 5,174 | 0.7951 | 0.4058 |
+| 1–5 overs left | 4,352 | **0.8279** | **0.3591** |
+
+#### Split sensitivity
+
+Accuracy under the match-grouped split vs a row-level random split, which places deliveries from the same match on both sides:
+
+| Model | Match-grouped | Row-level random |
+|---|---|---|
+| Logistic Regression | 0.7924 | 0.8202 |
+| Decision Tree | 0.7771 | 0.8497 |
+| Random Forest | 0.7696 | 0.9911 |
+| Gradient Boosting | 0.7562 | 0.9742 |
+| XGBoost | **0.7497** | **0.9970** |
+
+Every number reported in this README uses the match-grouped column.
+
+### Serving
+
+Single-row `predict_proba`, as the API calls it, over 200 runs.
+
+| | |
+|---|---|
+| Latency p50 | 9.4 ms |
+| Latency p95 | 13.5 ms |
+| Model size | 3 KB (XGBoost pipeline: 827 KB) |
 
 ---
 
@@ -207,8 +286,8 @@ Our `main.yml` automatically performs:
 
 **Md Emon Hasan**  
 **Email:** emon.mlengineer@gmail.com
-**Portfolio:** [Md-Emon-Hasan](https://emonlabs-ai.hitechparks.com/)
+**Portfolio:** [Md-Emon-Hasan](https://emonlabs-ai.hitechparks.com)
 **WhatsApp:** [+8801834363533](https://wa.me/8801834363533)  
 **GitHub:** [Md-Emon-Hasan](https://github.com/Md-Emon-Hasan)  
-**LinkedIn:** [Md Emon Hasan](https://www.linkedin.com/in/md-emon-hasan-695483237/)  
+**LinkedIn:** [Md Emon Hasan](https://www.linkedin.com/in/md-emon-hasan-695483237)  
 **Facebook:** [Md Emon Hasan](https://www.facebook.com/mdemon.hasan2001/)

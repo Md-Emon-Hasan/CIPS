@@ -1,0 +1,212 @@
+{
+  "generated_at": "2026-12-28 01:07:21",
+  "split": {
+    "strategy": "group",
+    "test_size": 0.2,
+    "seed": 42
+  },
+  "dataset": {
+    "rows": 100508,
+    "matches": 426,
+    "train_rows": 80418,
+    "test_rows": 20090,
+    "train_matches": 340,
+    "test_matches": 86,
+    "positive_rate": 0.5345445138695427,
+    "features": [
+      "batting_team",
+      "bowling_team",
+      "city",
+      "runs_left",
+      "balls_left",
+      "wickets",
+      "total_runs_x",
+      "crr",
+      "rrr"
+    ]
+  },
+  "models": {
+    "Baseline - majority class": {
+      "accuracy": 0.5122946739671478,
+      "precision": 0.5122946739671478,
+      "recall": 1.0,
+      "f1": 0.6775064182739781,
+      "roc_auc": 0.5,
+      "log_loss": 0.6928448320712637,
+      "confusion_matrix": [
+        [
+          0,
+          9798
+        ],
+        [
+          0,
+          10292
+        ]
+      ],
+      "support": 20090,
+      "positive_rate": 0.5122946739671478
+    },
+    "Baseline - run-rate rule": {
+      "accuracy": 0.612941762070682,
+      "precision": 0.5976556435336128,
+      "recall": 0.748056743101438,
+      "f1": 0.6644515405195478,
+      "confusion_matrix": [
+        [
+          4615,
+          5183
+        ],
+        [
+          2593,
+          7699
+        ]
+      ],
+      "support": 20090,
+      "positive_rate": 0.5122946739671478
+    },
+    "Logistic Regression": {
+      "accuracy": 0.7923842707814833,
+      "precision": 0.8150283067421513,
+      "recall": 0.7693354061406918,
+      "f1": 0.7915229669615634,
+      "roc_auc": 0.888292190550718,
+      "log_loss": 0.420224027814128,
+      "confusion_matrix": [
+        [
+          8001,
+          1797
+        ],
+        [
+          2374,
+          7918
+        ]
+      ],
+      "support": 20090,
+      "positive_rate": 0.5122946739671478,
+      "fit_seconds": 1.58
+    },
+    "Decision Tree": {
+      "accuracy": 0.7771030363364858,
+      "precision": 0.7848882791062328,
+      "recall": 0.7781772250291489,
+      "f1": 0.7815183450429352,
+      "roc_auc": 0.8278090137449627,
+      "log_loss": 1.2952503507123883,
+      "confusion_matrix": [
+        [
+          7603,
+          2195
+        ],
+        [
+          2283,
+          8009
+        ]
+      ],
+      "support": 20090,
+      "positive_rate": 0.5122946739671478,
+      "fit_seconds": 1.18
+    },
+    "Random Forest": {
+      "accuracy": 0.7696366351418616,
+      "precision": 0.8220377530134182,
+      "recall": 0.7023902059852313,
+      "f1": 0.7575186000209577,
+      "roc_auc": 0.8641365334914912,
+      "log_loss": 0.5246069194805519,
+      "confusion_matrix": [
+        [
+          8233,
+          1565
+        ],
+        [
+          3063,
+          7229
+        ]
+      ],
+      "support": 20090,
+      "positive_rate": 0.5122946739671478,
+      "fit_seconds": 19.1
+    },
+    "Gradient Boosting": {
+      "accuracy": 0.7562468889995022,
+      "precision": 0.8201780415430268,
+      "recall": 0.6713952584531675,
+      "f1": 0.7383661911631137,
+      "roc_auc": 0.8606760665719592,
+      "log_loss": 0.5313198084248592,
+      "confusion_matrix": [
+        [
+          8283,
+          1515
+        ],
+        [
+          3382,
+          6910
+        ]
+      ],
+      "support": 20090,
+      "positive_rate": 0.5122946739671478,
+      "fit_seconds": 139.78
+    },
+    "XGBoost": {
+      "accuracy": 0.7497262319561971,
+      "precision": 0.8351158645276292,
+      "recall": 0.6372910998834046,
+      "f1": 0.7229141408574893,
+      "roc_auc": 0.8552612857450783,
+      "log_loss": 0.662640853027481,
+      "confusion_matrix": [
+        [
+          8503,
+          1295
+        ],
+        [
+          3733,
+          6559
+        ]
+      ],
+      "support": 20090,
+      "positive_rate": 0.5122946739671478,
+      "fit_seconds": 6.18
+    }
+  },
+  "best_model": "Logistic Regression",
+  "by_phase": [
+    {
+      "phase": "16-20 overs left",
+      "support": 5226,
+      "accuracy": 0.7598545732874091,
+      "log_loss": 0.4878343295991337
+    },
+    {
+      "phase": "11-15 overs left",
+      "support": 5314,
+      "accuracy": 0.792623259315017,
+      "log_loss": 0.4177869230780265
+    },
+    {
+      "phase": "6-10 overs left",
+      "support": 5174,
+      "accuracy": 0.795129493621956,
+      "log_loss": 0.40584197428905733
+    },
+    {
+      "phase": "1-5 overs left",
+      "support": 4352,
+      "accuracy": 0.8278952205882353,
+      "log_loss": 0.3591281707116276
+    }
+  ],
+  "serving": {
+    "latency_p50_ms": 9.352049994049594,
+    "latency_p95_ms": 13.521534999017602,
+    "latency_mean_ms": 9.636040500481613,
+    "model_size_mb": 0.0032835006713867188,
+    "n_runs": 200
+  },
+  "charts": {
+    "ROC curve": "roc_curve.png",
+    "Calibration": "calibration.png",
+    "Confusion matrix": "confusion_matrix.png"
+  }
+}

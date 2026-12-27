@@ -26,6 +26,11 @@ venv/
 .venv
 .env
 
+# Tooling caches
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
 # PyCharm
 .idea/
 

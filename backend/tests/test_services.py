@@ -6,11 +6,10 @@ import pytest
 from backend.app.services import preprocessing
 from backend.app.services.data_collection import load_data
 from backend.app.services.model_evaluation import (
-    evaluate_classification_model,
     evaluate_model,
     train_and_evaluate,
 )
-from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.linear_model import LogisticRegression
 
 # --- Tests for data_collection.py ---
 
@@ -339,47 +338,28 @@ def test_split_data():
 # --- Tests for model_evaluation.py ---
 
 
-def test_evaluate_model():
-    mock_model = MagicMock()
-    mock_model.predict.return_value = np.array([10, 20])
-    X_test = [[1], [2]]
-    y_test = [10, 20]
-    # R2=1.0, MAE=0
-    metrics = evaluate_model("Test", mock_model, X_test, y_test)
-    assert metrics[0] == 1.0  # R2
-
-
-def test_evaluate_classification_model():
-    mock_model = MagicMock()
+def test_evaluate_model_perfect_classifier():
+    """A classifier with no probabilities still reports the four hard-label metrics."""
+    mock_model = MagicMock(spec=["predict"])
     mock_model.predict.return_value = np.array([0, 1])
-    X_test = [[1], [2]]
-    y_test = [0, 1]
-    # R2=1.0, MAE=0
-    metrics = evaluate_classification_model("Test Cls", mock_model, X_test, y_test)
-    assert metrics[-1] == 1.0  # Accuracy
+    metrics = evaluate_model("Test Cls", mock_model, [[1], [2]], [0, 1])
+    assert metrics["accuracy"] == 1.0
+    assert metrics["precision"] == 1.0
+    assert metrics["recall"] == 1.0
+    assert metrics["f1"] == 1.0
+    assert metrics["confusion_matrix"] == [[1, 0], [0, 1]]
+    # No predict_proba -> no probability metrics.
+    assert "roc_auc" not in metrics
+    assert "log_loss" not in metrics
 
 
-@patch("backend.app.services.model_evaluation.pickle.dump")
-def test_train_and_evaluate_regressor(mock_dump, tmp_path):
-    # Need multiple categories to ensure OneHotEncoder doesn't drop everything
-    X_train = pd.DataFrame(
-        {
-            "batting_team": ["A", "A"],
-            "bowling_team": ["B", "B"],
-            "city": ["C", "D"],  # Two cities
-        }
-    )
-    y_train = [1, 2]
-    X_test = X_train
-    y_test = y_train
-    model = LinearRegression()
-
-    save_path = tmp_path / "dummy.pkl"
-    pipe = train_and_evaluate(
-        "Linear", model, X_train, X_test, y_train, y_test, save_path=str(save_path)
-    )
-    mock_dump.assert_called_once()
-    assert pipe is not None
+def test_evaluate_model_includes_probability_metrics():
+    mock_model = MagicMock(spec=["predict", "predict_proba"])
+    mock_model.predict.return_value = np.array([0, 1])
+    mock_model.predict_proba.return_value = np.array([[0.9, 0.1], [0.2, 0.8]])
+    metrics = evaluate_model("Test Proba", mock_model, [[1], [2]], [0, 1])
+    assert metrics["roc_auc"] == 1.0
+    assert metrics["log_loss"] < 0.2
 
 
 @patch("backend.app.services.model_evaluation.pickle.dump")
@@ -393,10 +373,13 @@ def test_train_and_evaluate_classifier(mock_dump, tmp_path):
     model = LogisticRegression()
 
     save_path = tmp_path / "dummy.pkl"
-    train_and_evaluate(
+    pipe = train_and_evaluate(
         "Logistic", model, X_train, X_test, y_train, y_test, save_path=str(save_path)
     )
     mock_dump.assert_called_once()
+    assert pipe is not None
+    # The saved artefact must expose probabilities - the API calls predict_proba.
+    assert hasattr(pipe, "predict_proba")
 
 
 def test_load_data_match_fail():
@@ -420,16 +403,15 @@ def test_save_model_exception(mock_dump, tmp_path):
     X_train = pd.DataFrame(
         {"batting_team": ["A", "A"], "bowling_team": ["B", "B"], "city": ["C", "D"]}
     )
-    y_train = [1, 2]
+    y_train = [0, 1]
     X_test = X_train
     y_test = y_train
-    model = LinearRegression()
+    model = LogisticRegression()
 
-    # Should catch exception and log, not raise (based on code inspection lines 106-110 calls try...except logging)
-    # The return pipe happens after.
+    # A failed save is logged, not raised - the fitted pipe is still returned.
     save_path = tmp_path / "dummy.pkl"
     pipe = train_and_evaluate(
-        "Linear", model, X_train, X_test, y_train, y_test, save_path=str(save_path)
+        "Logistic", model, X_train, X_test, y_train, y_test, save_path=str(save_path)
     )
     assert pipe is not None
 
@@ -439,16 +421,10 @@ def test_evaluate_model_exception():
         evaluate_model("ErrorModel", MagicMock(side_effect=ValueError), [], [])
 
 
-def test_evaluate_classification_model_exception():
-    with pytest.raises((AttributeError, TypeError, ValueError)):
-        evaluate_classification_model(
-            "ErrorClsModel", MagicMock(side_effect=ValueError), [], []
-        )
-
-
 def test_train_and_evaluate_exception():
-    with pytest.raises((AttributeError, TypeError, ValueError)):
-        # Pass None as model to trigger attribute error or similar, or mock
+    # Bad input must be logged and re-raised, not swallowed. scikit-learn raises
+    # IndexError here; the sibling types guard against it changing the detail.
+    with pytest.raises((IndexError, AttributeError, TypeError, ValueError)):
         train_and_evaluate("ErrorTrain", None, [], [], [], [])
 
 

@@ -2,9 +2,6 @@ import logging
 import os
 import random
 
-import matplotlib.pyplot as plt  # type: ignore
-import seaborn as sns  # type: ignore
-
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(module)s - %(message)s"
 )
@@ -41,6 +38,10 @@ def filter_first_innings(total_score_df):
 def visualize_total_runs_distribution(first_innings_df):
     """Creates a histogram to visualize the distribution of total runs in first innings."""
     try:
+        # Imported lazily so the data pipeline does not require a plotting stack.
+        import matplotlib.pyplot as plt  # type: ignore
+        import seaborn as sns  # type: ignore
+
         logging.info("Visualizing distribution of total runs in first innings.")
         plt.figure(figsize=(8, 5))
         sns.histplot(first_innings_df["total_runs"], bins=30, kde=False)

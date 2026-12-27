@@ -1,128 +1,101 @@
+"""Training + evaluation for the CIPS win-probability model.
+
+The target (``winner``) is binary -- did the chasing team go on to win -- so this
+is a **classification** problem and the reported metrics are classification
+metrics: accuracy, precision, recall, F1, ROC-AUC and log loss.
+
+The metric definitions and the one-hot pipeline live in :mod:`evaluate` so that
+training and the evaluation report can never drift apart.
+
+Run from the ``backend`` directory::
+
+    python -m app.services.model_evaluation            # train + save the champion
+    python -m app.services.model_evaluation --all      # train every candidate
+"""
+
+from __future__ import annotations
+
+import argparse
 import logging
 import os
 import pickle
-
-import numpy as np  # type: ignore
-import pandas as pd  # type: ignore
-from sklearn.compose import ColumnTransformer  # type: ignore
-from sklearn.ensemble import (  # type: ignore
-    AdaBoostRegressor,
-    ExtraTreesRegressor,
-    GradientBoostingRegressor,
-    RandomForestRegressor,
-)
-from sklearn.linear_model import (  # type: ignore
-    Lasso,
-    LinearRegression,
-    LogisticRegression,
-    Ridge,
-)
-from sklearn.metrics import (  # type: ignore
-    accuracy_score,
-    explained_variance_score,
-    max_error,
-    mean_absolute_error,
-    mean_squared_error,
-    median_absolute_error,
-    r2_score,
-)
-from sklearn.neighbors import KNeighborsRegressor  # type: ignore
-from sklearn.pipeline import Pipeline  # type: ignore
-from sklearn.preprocessing import OneHotEncoder  # type: ignore
-from sklearn.tree import DecisionTreeRegressor  # type: ignore
-from xgboost import XGBRegressor  # type: ignore
+import sys
+from typing import Any
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(module)s - %(message)s"
 )
 
+# Relative import works however this module is imported; the fallback covers
+# direct execution as a script, where there is no parent package.
+try:
+    from .evaluate import REPORT_DIR, classification_metrics, make_pipeline
+except ImportError:  # pragma: no cover - `python app/services/model_evaluation.py`
+    sys.path.insert(
+        0,
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    )
+    from app.services.evaluate import (  # type: ignore[no-redef]
+        REPORT_DIR,
+        classification_metrics,
+        make_pipeline,
+    )
 
-def evaluate_model(model_name, model, X_test, y_test):
-    """Evaluates the given model on the test set and prints the evaluation metrics."""
+#: The six metrics reported everywhere in this project, in display order.
+METRIC_LABELS = [
+    ("accuracy", "Accuracy"),
+    ("precision", "Precision"),
+    ("recall", "Recall"),
+    ("f1", "F1 Score"),
+    ("roc_auc", "ROC-AUC"),
+    ("log_loss", "Log Loss"),
+]
+
+
+def evaluate_model(model_name, model, X_test, y_test) -> dict[str, Any]:
+    """Evaluate a fitted classifier on the test set and print the metrics.
+
+    Returns the metric dict (see :func:`evaluate.classification_metrics`).
+    """
     try:
         logging.info(f"Evaluating {model_name} model.")
         y_pred = model.predict(X_test)
-        r2 = r2_score(y_test, y_pred)
-        mae = mean_absolute_error(y_test, y_pred)
-        mse = mean_squared_error(y_test, y_pred)
-        rmse = np.sqrt(mse)
-        median_ae = median_absolute_error(y_test, y_pred)
-        max_err = max_error(y_test, y_pred)
-        explained_variance = explained_variance_score(y_test, y_pred)
+
+        y_proba = None
+        if hasattr(model, "predict_proba"):
+            y_proba = model.predict_proba(X_test)[:, 1]
+
+        metrics = classification_metrics(y_test, y_pred, y_proba)
 
         print(f"----- {model_name} Model Evaluation Metrics -----")
-        print(f"R2 Score: {r2:.4f}")
-        print(f"Mean Absolute Error (MAE): {mae:.4f}")
-        print(f"Mean Squared Error (MSE): {mse:.4f}")
-        print(f"Root Mean Squared Error (RMSE): {rmse:.4f}")
-        print(f"Median Absolute Error: {median_ae:.4f}")
-        print(f"Max Error: {max_err:.4f}")
-        print(f"Explained Variance Score: {explained_variance:.4f}")
+        for key, label in METRIC_LABELS:
+            if key in metrics:
+                print(f"{label}: {metrics[key]:.4f}")
+        print(f"Confusion Matrix: {metrics['confusion_matrix']}")
+
         logging.info(f"{model_name} model evaluation completed.")
-        return r2, mae, mse, rmse, median_ae, max_err, explained_variance
+        return metrics
     except Exception as e:
         logging.error(f"Error evaluating {model_name} model: {e}")
         raise
 
 
-def evaluate_classification_model(model_name, model, X_test, y_test):
-    """Evaluates the given classification model on the test set and prints metrics."""
-    try:
-        logging.info(f"Evaluating {model_name} classification model.")
-        y_pred = model.predict(X_test)
-        r2 = r2_score(y_test, y_pred)
-        mae = mean_absolute_error(y_test, y_pred)
-        mse = mean_squared_error(y_test, y_pred)
-        rmse = np.sqrt(mse)
-        median_ae = median_absolute_error(y_test, y_pred)
-        max_err = max_error(y_test, y_pred)
-        explained_variance = explained_variance_score(y_test, y_pred)
-        accuracy = accuracy_score(y_test, y_pred)
-
-        print(f"----- {model_name} Classification Model Evaluation Metrics -----")
-        print(f"R2 Score: {r2:.4f}")
-        print(f"Mean Absolute Error (MAE): {mae:.4f}")
-        print(f"Mean Squared Error (MSE): {mse:.4f}")
-        print(f"Root Mean Squared Error (RMSE): {rmse:.4f}")
-        print(f"Median Absolute Error: {median_ae:.4f}")
-        print(f"Max Error: {max_err:.4f}")
-        print(f"Explained Variance Score: {explained_variance:.4f}")
-        print(f"Accuracy Score: {accuracy:.4f}")
-        logging.info(f"{model_name} classification model evaluation completed.")
-        return r2, mae, mse, rmse, median_ae, max_err, explained_variance, accuracy
-    except Exception as e:
-        logging.error(f"Error evaluating {model_name} classification model: {e}")
-        raise
-
-
 def train_and_evaluate(
     model_name, model, X_train, X_test, y_train, y_test, save_path=None
-):
-    """Trains the model, evaluates it, and optionally saves it."""
+) -> Any:
+    """Train the classifier inside the one-hot pipeline, evaluate, optionally save."""
     try:
         logging.info(f"Training {model_name} model.")
-        step1 = ColumnTransformer(
-            transformers=[
-                (
-                    "col_tnf",
-                    OneHotEncoder(sparse_output=False, drop="first"),
-                    ["batting_team", "bowling_team", "city"],
-                )
-            ],
-            remainder="passthrough",
-        )
-        pipe = Pipeline([("step1", step1), ("step2", model)])
+        pipe = make_pipeline(model)
         pipe.fit(X_train, y_train)
         logging.info(f"{model_name} model trained successfully.")
 
-        if isinstance(model, LogisticRegression):
-            evaluate_classification_model(model_name, pipe, X_test, y_test)
-        else:
-            evaluate_model(model_name, pipe, X_test, y_test)
+        evaluate_model(model_name, pipe, X_test, y_test)
 
         if save_path:
             try:
                 logging.info(f"Saving {model_name} model to: {save_path}")
+                os.makedirs(os.path.dirname(os.path.abspath(save_path)), exist_ok=True)
                 pickle.dump(pipe, open(save_path, "wb"))
                 logging.info(f"{model_name} model saved successfully.")
             except Exception as e:
@@ -134,156 +107,51 @@ def train_and_evaluate(
         raise
 
 
+def main(argv: list[str] | None = None) -> int:  # pragma: no cover
+    from .evaluate import MODEL_PATH, build_dataset, candidate_models, split_dataset
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="train every candidate, not just the champion",
+    )
+    parser.add_argument(
+        "--split",
+        choices=["group", "random"],
+        default="group",
+        help="group = split by match (no leakage); random = row-level split",
+    )
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--save-path",
+        default=MODEL_PATH,
+        help="where to write the trained pipeline (default: app/ml_model/pipe.pkl)",
+    )
+    args = parser.parse_args(argv)
+
+    df = build_dataset(seed=args.seed)
+    X_train, X_test, y_train, y_test, _, _ = split_dataset(
+        df, strategy=args.split, seed=args.seed
+    )
+
+    models = candidate_models(args.seed)
+    if not args.all:
+        # Logistic Regression is the champion on the match-grouped split; see
+        # `python -m app.services.evaluate` and reports/evaluation.md.
+        models = {"Logistic Regression": models["Logistic Regression"]}
+
+    for name, model in models.items():
+        save_path = args.save_path if len(models) == 1 else None
+        train_and_evaluate(
+            name, model, X_train, X_test, y_train, y_test, save_path=save_path
+        )
+
+    print(
+        f"\nFull comparison report: python -m app.services.evaluate  ->  {REPORT_DIR}"
+    )
+    return 0
+
+
 if __name__ == "__main__":  # pragma: no cover
-    from data_collection import load_data  # type: ignore
-    from preprocessing import split_data  # type: ignore
-
-    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-    data_dir = os.path.join(BASE_DIR, "data")
-    deliveries_path = os.path.join(data_dir, "deliveries.csv")
-    matches_path = os.path.join(data_dir, "matches.csv")
-
-    # Load data using the paths constructed dynamically
-    delivery_data, match_data = load_data(deliveries_path, matches_path)
-
-    total_score_df = pd.read_csv("temp_total_score.csv")
-
-    match_runs_df = match_data.merge(
-        total_score_df[["match_id", "total_runs"]], left_on="id", right_on="match_id"
-    )
-    teams = [
-        "Sunrisers Hyderabad",
-        "Mumbai Indians",
-        "Royal Challengers Bangalore",
-        "Kolkata Knight Riders",
-        "Kings XI Punjab",
-        "Chennai Super Kings",
-        "Rajasthan Royals",
-        "Delhi Capitals",
-    ]
-    match_df = match_runs_df[
-        match_runs_df["team1"].isin(teams) & match_runs_df["team2"].isin(teams)
-    ].copy()
-    match_df["team1"] = (
-        match_df["team1"]
-        .str.replace("Deccan Chargers", "Sunrisers Hyderabad")
-        .str.replace("Delhi Daredevils", "Delhi Capitals")
-    )
-    match_df["team2"] = (
-        match_df["team2"]
-        .str.replace("Deccan Chargers", "Sunrisers Hyderabad")
-        .str.replace("Delhi Daredevils", "Delhi Capitals")
-    )
-    final_df = pd.read_csv("temp_final_df.csv")
-
-    X_train, X_test, y_train, y_test = split_data(
-        final_df.drop(columns=["match_id"]).copy()
-    )
-
-    train_and_evaluate(
-        "Linear Regression",
-        LinearRegression(),
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        save_path="../ml_model/linear_regression_pipe.pkl",
-    )
-    train_and_evaluate(
-        "Ridge Regression",
-        Ridge(alpha=10),
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        save_path="../ml_model/ridge_regression_pipe.pkl",
-    )
-    train_and_evaluate(
-        "Lasso Regression",
-        Lasso(alpha=0.001),
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        save_path="../ml_model/lasso_regression_pipe.pkl",
-    )
-    train_and_evaluate(
-        "KNN",
-        KNeighborsRegressor(n_neighbors=3),
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        save_path="../ml_model/knn_pipe.pkl",
-    )
-    train_and_evaluate(
-        "Decision Tree",
-        DecisionTreeRegressor(max_depth=8),
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        save_path="../ml_model/decision_tree_pipe.pkl",
-    )
-    train_and_evaluate(
-        "Random Forest",
-        RandomForestRegressor(
-            n_estimators=100,
-            random_state=3,
-            max_samples=0.5,
-            max_features=0.75,
-            max_depth=15,
-        ),
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        save_path="../ml_model/random_forest_pipe.pkl",
-    )
-    train_and_evaluate(
-        "Extra Trees",
-        ExtraTreesRegressor(
-            n_estimators=100, random_state=3, max_features=0.75, max_depth=15
-        ),
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        save_path="../ml_model/extra_trees_pipe.pkl",
-    )
-    train_and_evaluate(
-        "AdaBoost",
-        AdaBoostRegressor(n_estimators=15, learning_rate=1.0),
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        save_path="../ml_model/adaboost_pipe.pkl",
-    )
-    train_and_evaluate(
-        "Gradient Boost",
-        GradientBoostingRegressor(n_estimators=15, learning_rate=1.0),
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        save_path="../ml_model/gradient_boost_pipe.pkl",
-    )
-    train_and_evaluate(
-        "XGBoost",
-        XGBRegressor(n_estimators=15, learning_rate=1.0),
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        save_path="../ml_model/xgboost_pipe.pkl",
-    )
-    train_and_evaluate(
-        "Logistic Regression",
-        LogisticRegression(solver="liblinear"),
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        save_path="../ml_model/logistic_regression_pipe.pkl",
-    )
+    raise SystemExit(main())
